@@ -6,8 +6,6 @@ const FITNESS_STORE_NAME = 'fitness_records';
 const FITNESS_LOCAL_KEY = 'portal_fitness_entries'; // per-user suffix appended
 const FITNESS_GOALS_KEY = 'portal_fitness_goals';   // per-user suffix appended
 const FITNESS_FOODS_KEY = 'portal_fitness_foods';   // saved food library (per-user)
-const GEMINI_KEY_STORAGE = 'prabink_gemini_api_key';
-const GEMINI_MODELS = ['gemini-2.0-flash', 'gemini-1.5-flash'];
 
 const FITNESS_MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 const DEFAULT_FITNESS_GOALS = { calories: 2000, protein: 150, carbs: 250, fat: 70 };
@@ -18,8 +16,7 @@ let fitnessAllEntries = [];       // combined food + weight entries
 let fitnessGoals = { ...DEFAULT_FITNESS_GOALS };
 let fitnessFoodLibrary = [];      // reusable saved foods [{name, quantity, calories, ...}]
 let fitnessEditingId = null;
-let fitnessSelectedPhotoData = null;   // downscaled JPEG data URL
-let fitnessFoodSource = 'manual';      // 'manual' | 'ai'
+let fitnessEditingFoodKey = null; // key of the saved food being edited
 let fitnessListenerUnsub = null;
 
 // ── Small helpers ─────────────────────────────────────────────────────────
@@ -50,10 +47,6 @@ function formatFitDate(iso) {
 function toNum(v) {
   const n = parseFloat(v);
   return isNaN(n) ? 0 : n;
-}
-
-function roundNum(v) {
-  return Math.round(toNum(v));
 }
 
 function mealEmoji(meal) {
@@ -215,33 +208,12 @@ async function loadFoodLibrary() {
     } catch (e) {}
   }
 
-  items.sort((a, b) => (Number(b.lastUsed) || 0) - (Number(a.lastUsed) || 0));
+  items.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   fitnessFoodLibrary = items;
 }
 
-// Save (or update) a food in the library after it is logged.
-async function saveFoodToLibrary(food) {
-  const key = foodLibKey(food.name);
-  if (!key) return;
-
-  const record = {
-    name: String(food.name).trim(),
-    quantity: food.quantity || '',
-    calories: toNum(food.calories),
-    protein: toNum(food.protein),
-    carbs: toNum(food.carbs),
-    fat: toNum(food.fat),
-    fiber: toNum(food.fiber),
-    lastUsed: Date.now()
-  };
-
-  let items = Array.isArray(fitnessFoodLibrary) ? fitnessFoodLibrary.slice() : [];
-  const idx = items.findIndex(f => foodLibKey(f.name) === key);
-  if (idx >= 0) items[idx] = record;
-  else items.unshift(record);
-
-  items.sort((a, b) => (Number(b.lastUsed) || 0) - (Number(a.lastUsed) || 0));
-  items = items.slice(0, 200); // keep the list tidy
+// Persist the saved-food library locally and to the cloud.
+async function persistFoodLibrary(items) {
   fitnessFoodLibrary = items;
   saveLocalFoodLibrary(items);
 
@@ -267,8 +239,6 @@ function applyLibraryFood(name) {
   setNum('fitCarbs', item.carbs);
   setNum('fitFat', item.fat);
   setNum('fitFiber', item.fiber);
-  fitnessFoodSource = 'library';
-  setAiStatus(`Filled <strong>${escHtml(item.name)}</strong> from your saved foods.`, 'success');
   return true;
 }
 
@@ -303,6 +273,132 @@ function renderFoodLibraryUI() {
     </button>
   `).join('');
   wrap.innerHTML = `<span class="ft-saved-label">Saved foods — tap to fill</span>${chips}`;
+}
+
+// ── My Foods section (manage the saved food library) ──────────────────────
+function renderMyFoods() {
+  const wrap = document.getElementById('fitMyFoodsList');
+  if (!wrap) return;
+
+  if (!fitnessFoodLibrary.length) {
+    wrap.innerHTML = `
+      <div class="ft-empty">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 11h18"></path><path d="M5 11a7 7 0 0 1 14 0"></path><path d="M12 4v2"></path><path d="M4 19h16"></path></svg>
+        <h4>No saved foods yet</h4>
+        <p>Tap “Add Food” to save a food and its nutrition values. Saved foods can be logged in one tap.</p>
+      </div>`;
+    return;
+  }
+
+  const rows = fitnessFoodLibrary.map(f => `
+    <div class="ft-log-item">
+      <div class="ft-thumb placeholder">🥗</div>
+      <div class="ft-log-main">
+        <div class="ft-log-name">${escHtml(f.name)}</div>
+        <div class="ft-log-sub">${escHtml(f.quantity || 'per serving')}</div>
+      </div>
+      <div class="ft-log-macros">
+        <span data-k="cal">${Math.round(toNum(f.calories))} kcal</span>
+        <span data-k="pro">${Math.round(toNum(f.protein))}g P</span>
+        <span data-k="carb">${Math.round(toNum(f.carbs))}g C</span>
+        <span data-k="fat">${Math.round(toNum(f.fat))}g F</span>
+      </div>
+      <div class="ft-log-actions">
+        <button type="button" class="ft-icon-btn" data-name="${escHtml(f.name)}" onclick="editFoodLibItem(this.dataset.name)" title="Edit food">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+        </button>
+        <button type="button" class="ft-icon-btn danger" data-name="${escHtml(f.name)}" onclick="deleteFoodLibItem(this.dataset.name)" title="Delete food">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4h6v2"></path></svg>
+        </button>
+      </div>
+    </div>
+  `).join('');
+
+  wrap.innerHTML = `<div class="ft-meal-group">${rows}</div>`;
+}
+
+function openFoodLibModal(name) {
+  const title = document.getElementById('fitFoodLibTitle');
+  fitnessEditingFoodKey = name ? foodLibKey(name) : null;
+
+  if (name) {
+    const item = fitnessFoodLibrary.find(f => foodLibKey(f.name) === foodLibKey(name));
+    if (!item) return;
+    if (title) title.textContent = '✏️ Edit Food';
+    const nameEl = document.getElementById('libFoodName');
+    if (nameEl) nameEl.value = item.name;
+    const qtyEl = document.getElementById('libFoodQty');
+    if (qtyEl) qtyEl.value = item.quantity || '';
+    setNum('libCal', item.calories);
+    setNum('libProtein', item.protein);
+    setNum('libCarbs', item.carbs);
+    setNum('libFat', item.fat);
+    setNum('libFiber', item.fiber);
+  } else {
+    if (title) title.textContent = '🥗 Add Food';
+    const nameEl = document.getElementById('libFoodName');
+    if (nameEl) nameEl.value = '';
+    const qtyEl = document.getElementById('libFoodQty');
+    if (qtyEl) qtyEl.value = '';
+    ['libCal', 'libProtein', 'libCarbs', 'libFat', 'libFiber'].forEach(id => setNum(id, ''));
+  }
+
+  const modal = document.getElementById('fitFoodLibModal');
+  if (modal) modal.classList.add('active');
+}
+
+function closeFoodLibModal() {
+  const modal = document.getElementById('fitFoodLibModal');
+  if (modal) modal.classList.remove('active');
+  fitnessEditingFoodKey = null;
+}
+
+function editFoodLibItem(name) {
+  openFoodLibModal(name);
+}
+
+async function saveFoodLibItem() {
+  const name = val('libFoodName').trim();
+  if (!name) {
+    alert('Please enter a food name.');
+    return;
+  }
+  const key = foodLibKey(name);
+
+  const record = {
+    name,
+    quantity: val('libFoodQty').trim(),
+    calories: toNum(val('libCal')),
+    protein: toNum(val('libProtein')),
+    carbs: toNum(val('libCarbs')),
+    fat: toNum(val('libFat')),
+    fiber: toNum(val('libFiber'))
+  };
+
+  let items = fitnessFoodLibrary.slice();
+  // If the name was changed while editing, drop the old record first.
+  if (fitnessEditingFoodKey && fitnessEditingFoodKey !== key) {
+    items = items.filter(f => foodLibKey(f.name) !== fitnessEditingFoodKey);
+  }
+  const idx = items.findIndex(f => foodLibKey(f.name) === key);
+  if (idx >= 0) items[idx] = record;
+  else items.push(record);
+
+  items.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  await persistFoodLibrary(items);
+
+  closeFoodLibModal();
+  renderMyFoods();
+  renderFoodLibraryUI();
+}
+
+async function deleteFoodLibItem(name) {
+  if (!confirm(`Remove "${name}" from your saved foods?`)) return;
+  const key = foodLibKey(name);
+  const items = fitnessFoodLibrary.filter(f => foodLibKey(f.name) !== key);
+  await persistFoodLibrary(items);
+  renderMyFoods();
+  renderFoodLibraryUI();
 }
 
 // ── Combined (cloud + local) data ─────────────────────────────────────────
@@ -380,7 +476,6 @@ function initFitness() {
   if (dateInput) dateInput.value = fitnessSelectedDate;
   refreshFitnessData();
   setupFitnessListener();
-  updateAiBanner();
 }
 
 function setupFitnessListener() {
@@ -414,8 +509,8 @@ function fitnessOnAuthChange() {
 function renderFitness() {
   renderFitSummary();
   renderFitLog();
+  renderMyFoods();
   renderFitWeight();
-  updateAiBanner();
 }
 
 function renderFitSummary() {
@@ -475,7 +570,7 @@ function renderFitLog() {
       <div class="ft-empty">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 11h18"></path><path d="M5 11a7 7 0 0 1 14 0"></path><path d="M12 4v2"></path><path d="M4 19h16"></path></svg>
         <h4>Nothing logged for this day</h4>
-        <p>Snap a photo of your meal or add an item manually to start tracking your nutrients.</p>
+        <p>Tap “Log Food” to add an item from your saved foods or enter one manually.</p>
       </div>
     `;
     return;
@@ -500,18 +595,12 @@ function renderFitLog() {
 }
 
 function logItemHtml(f) {
-  const thumb = f.photo
-    ? `<img class="ft-thumb" src="${f.photo}" alt="" onclick="openFitEntryPhoto('${f.id}')">`
-    : `<div class="ft-thumb placeholder">${mealEmoji(f.meal)}</div>`;
-
-  const sourceTag = f.source === 'ai' ? ' · 📷 AI' : '';
-
   return `
     <div class="ft-log-item">
-      ${thumb}
+      <div class="ft-thumb placeholder">${mealEmoji(f.meal)}</div>
       <div class="ft-log-main">
         <div class="ft-log-name">${escHtml(f.name || 'Food item')}</div>
-        <div class="ft-log-sub">${escHtml(f.quantity || '—')}${sourceTag}</div>
+        <div class="ft-log-sub">${escHtml(f.quantity || '—')}</div>
       </div>
       <div class="ft-log-macros">
         <span data-k="cal">${Math.round(toNum(f.calories))} kcal</span>
@@ -582,12 +671,6 @@ function renderFitWeight() {
   `).join('');
 }
 
-function updateAiBanner() {
-  const banner = document.getElementById('fitAiBanner');
-  if (!banner) return;
-  banner.style.display = getGeminiKey() ? 'none' : 'flex';
-}
-
 // ── Date navigation ───────────────────────────────────────────────────────
 function fitChangeDate(delta) {
   fitnessSelectedDate = shiftISO(fitnessSelectedDate, delta);
@@ -610,97 +693,9 @@ function onFitDateChange(input) {
   }
 }
 
-// ── Photo helpers ─────────────────────────────────────────────────────────
-function downscaleImage(file, maxDim = 1024, quality = 0.72) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > height && width > maxDim) {
-          height = Math.round(height * maxDim / width);
-          width = maxDim;
-        } else if (height >= width && height > maxDim) {
-          width = Math.round(width * maxDim / height);
-          height = maxDim;
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.onerror = reject;
-      img.src = reader.result;
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-function handleFitPhotoSelect(input) {
-  const file = input.files && input.files[0];
-  if (!file) return;
-  if (!file.type.startsWith('image/')) {
-    alert('Please choose an image file.');
-    input.value = '';
-    return;
-  }
-  downscaleImage(file).then(dataUrl => {
-    fitnessSelectedPhotoData = dataUrl;
-    showFitPhotoPreview(dataUrl);
-  }).catch(() => alert('Could not read that image.'));
-}
-
-function showFitPhotoPreview(dataUrl) {
-  const zone = document.getElementById('fitPhotoZone');
-  if (!zone) return;
-  let img = zone.querySelector('.ft-photo-preview');
-  if (!img) {
-    img = document.createElement('img');
-    img.className = 'ft-photo-preview';
-    img.alt = 'Food preview';
-    zone.appendChild(img);
-  }
-  img.src = dataUrl;
-  zone.querySelectorAll('.ft-photo-placeholder').forEach(el => { el.style.display = 'none'; });
-  let removeBtn = zone.querySelector('.ft-photo-remove');
-  if (!removeBtn) {
-    removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'ft-photo-remove';
-    removeBtn.innerHTML = '✕';
-    removeBtn.onclick = (e) => { e.stopPropagation(); clearFitPhoto(); };
-    zone.appendChild(removeBtn);
-  }
-}
-
-function clearFitPhoto() {
-  fitnessSelectedPhotoData = null;
-  const zone = document.getElementById('fitPhotoZone');
-  if (!zone) return;
-  const img = zone.querySelector('.ft-photo-preview');
-  if (img) img.remove();
-  const removeBtn = zone.querySelector('.ft-photo-remove');
-  if (removeBtn) removeBtn.remove();
-  zone.querySelectorAll('.ft-photo-placeholder').forEach(el => { el.style.display = ''; });
-  const input = document.getElementById('fitPhotoInput');
-  if (input) input.value = '';
-}
-
-function openFitEntryPhoto(id) {
-  const entry = fitnessAllEntries.find(e => String(e.id) === String(id));
-  if (entry && entry.photo) {
-    openLightboxDirect(entry.photo, entry.name || 'Food photo', entry.name || 'Food', entry.date || '');
-  }
-}
-
 // ── Food modal ────────────────────────────────────────────────────────────
 function openFoodModal(entryId) {
   fitnessEditingId = entryId || null;
-  fitnessFoodSource = 'manual';
 
   const title = document.getElementById('fitFoodModalTitle');
   const mealSelect = document.getElementById('fitFoodMeal');
@@ -720,26 +715,15 @@ function openFoodModal(entryId) {
     setNum('fitCarbs', entry.carbs);
     setNum('fitFat', entry.fat);
     setNum('fitFiber', entry.fiber);
-    fitnessFoodSource = entry.source || 'manual';
-    if (entry.photo) {
-      fitnessSelectedPhotoData = entry.photo;
-      showFitPhotoPreview(entry.photo);
-    } else {
-      clearFitPhoto();
-    }
   } else {
     if (title) title.textContent = '🍽️ Log Food Item';
     if (nameEl) nameEl.value = '';
     if (qtyEl) qtyEl.value = '';
     if (mealSelect) mealSelect.value = defaultMealForNow();
     fields.forEach(id => setNum(id, ''));
-    clearFitPhoto();
   }
 
-  setAiStatus('');
   renderFoodLibraryUI();
-  const analyzeBtn = document.getElementById('fitAnalyzeBtn');
-  if (analyzeBtn) analyzeBtn.disabled = false;
 
   const modal = document.getElementById('fitFoodModal');
   if (modal) modal.classList.add('active');
@@ -749,7 +733,6 @@ function closeFoodModal() {
   const modal = document.getElementById('fitFoodModal');
   if (modal) modal.classList.remove('active');
   fitnessEditingId = null;
-  clearFitPhoto();
 }
 
 function defaultMealForNow() {
@@ -777,7 +760,6 @@ async function saveFoodEntry() {
     return;
   }
 
-  const source = fitnessFoodSource || 'manual';
   const food = {
     id: fitnessEditingId || Date.now(),
     type: 'food',
@@ -789,9 +771,7 @@ async function saveFoodEntry() {
     protein: toNum(val('fitProtein')),
     carbs: toNum(val('fitCarbs')),
     fat: toNum(val('fitFat')),
-    fiber: toNum(val('fitFiber')),
-    photo: fitnessSelectedPhotoData || null,
-    source
+    fiber: toNum(val('fitFiber'))
   };
 
   const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
@@ -811,138 +791,8 @@ async function saveFoodEntry() {
   }
 
   await saveLocalFitnessEntry(food);
-  await saveFoodToLibrary(food);
   closeFoodModal();
   await refreshFitnessData();
-}
-
-// ── Gemini photo analysis ─────────────────────────────────────────────────
-function getGeminiKey() {
-  try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
-}
-
-function setGeminiKey(key) {
-  try { localStorage.setItem(GEMINI_KEY_STORAGE, key.trim()); } catch (e) {}
-}
-
-function setAiStatus(html, cls) {
-  const el = document.getElementById('fitAiStatus');
-  if (!el) return;
-  el.className = 'ft-ai-status' + (cls ? ' ' + cls : '');
-  el.innerHTML = html || '';
-}
-
-function splitDataUrl(dataUrl) {
-  const match = /^data:([^;]+);base64,(.*)$/.exec(dataUrl || '');
-  if (!match) return null;
-  return { mimeType: match[1], base64: match[2] };
-}
-
-function extractJson(text) {
-  if (!text) return null;
-  let t = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/,'').trim();
-  const start = t.indexOf('{');
-  const end = t.lastIndexOf('}');
-  if (start === -1 || end === -1 || end < start) return null;
-  try {
-    return JSON.parse(t.slice(start, end + 1));
-  } catch (e) {
-    return null;
-  }
-}
-
-async function analyzeFoodPhoto() {
-  const key = getGeminiKey();
-  if (!key) {
-    openKeyModal();
-    return;
-  }
-  if (!fitnessSelectedPhotoData) {
-    setAiStatus('Please add a food photo first.', 'error');
-    return;
-  }
-
-  const split = splitDataUrl(fitnessSelectedPhotoData);
-  if (!split) {
-    setAiStatus('That photo could not be processed.', 'error');
-    return;
-  }
-
-  const btn = document.getElementById('fitAnalyzeBtn');
-  const originalBtn = btn ? btn.innerHTML : '';
-  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="ft-spinner"></span> Analyzing…'; }
-  setAiStatus('<span class="ft-spinner"></span> Reading the photo…');
-
-  const prompt = 'You are a nutrition assistant. Identify the food in this image and estimate its nutritional content for the visible portion. '
-    + 'Respond with ONLY a JSON object (no markdown, no explanation) using exactly this shape: '
-    + '{"name":"food name","quantity":"short portion like 1 plate or 250 g","calories":0,"protein":0,"carbs":0,"fat":0,"fiber":0,"confidence":"low|medium|high"}. '
-    + 'calories in kcal; protein, carbs, fat and fiber in grams. Use whole numbers.';
-
-  let lastError = null;
-  try {
-    for (const model of GEMINI_MODELS) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-        const body = {
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: split.mimeType, data: split.base64 } }
-            ]
-          }],
-          generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
-        };
-
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-
-        if (!res.ok) {
-          const errText = await res.text().catch(() => '');
-          throw new Error(`API ${res.status}${errText ? ': ' + errText.slice(0, 160) : ''}`);
-        }
-
-        const data = await res.json();
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        const text = parts.map(p => p.text).filter(Boolean).join('');
-        const parsed = extractJson(text);
-        if (!parsed) throw new Error('The AI did not return readable data.');
-
-        // Populate the form
-        if (parsed.name) setNum('fitFoodName', parsed.name);
-        const qtyEl = document.getElementById('fitFoodQty');
-        if (qtyEl && parsed.quantity) qtyEl.value = parsed.quantity;
-        if (parsed.calories != null) setNum('fitCal', roundNum(parsed.calories));
-        if (parsed.protein != null) setNum('fitProtein', roundNum(parsed.protein));
-        if (parsed.carbs != null) setNum('fitCarbs', roundNum(parsed.carbs));
-        if (parsed.fat != null) setNum('fitFat', roundNum(parsed.fat));
-        if (parsed.fiber != null) setNum('fitFiber', roundNum(parsed.fiber));
-
-        fitnessFoodSource = 'ai';
-        const conf = parsed.confidence ? ` (${parsed.confidence} confidence)` : '';
-        setAiStatus(`Estimated <strong>${escHtml(parsed.name || 'item')}</strong>${conf}. Review the values and tap Save.`, 'success');
-        lastError = null;
-        break;
-      } catch (err) {
-        lastError = err;
-        // try the next model on model-specific errors
-        if (!/404|not found|not supported/i.test(err.message)) break;
-      }
-    }
-
-    if (lastError) throw lastError;
-  } catch (err) {
-    console.error('Food photo analysis error:', err);
-    if (/401|403|API key/i.test(err.message)) {
-      setAiStatus('The AI key was rejected. Tap “Connect AI” to update it.', 'error');
-    } else {
-      setAiStatus('Analysis failed: ' + escHtml(err.message || 'unknown error'), 'error');
-    }
-  } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = originalBtn; }
-  }
 }
 
 // ── Weight modal ──────────────────────────────────────────────────────────
@@ -1032,27 +882,4 @@ async function saveGoals() {
 
   closeGoalsModal();
   renderFitness();
-}
-
-// ── AI key modal ──────────────────────────────────────────────────────────
-function openKeyModal() {
-  const input = document.getElementById('fitKeyInput');
-  if (input) input.value = getGeminiKey();
-  const modal = document.getElementById('fitKeyModal');
-  if (modal) modal.classList.add('active');
-}
-
-function closeKeyModal() {
-  const modal = document.getElementById('fitKeyModal');
-  if (modal) modal.classList.remove('active');
-}
-
-function saveGeminiKeyFromModal() {
-  const key = val('fitKeyInput').trim();
-  setGeminiKey(key);
-  closeKeyModal();
-  updateAiBanner();
-  if (key) {
-    setAiStatus('AI connected. You can now analyze food photos.', 'success');
-  }
 }

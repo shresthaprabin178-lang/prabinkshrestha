@@ -12,13 +12,13 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="stylesheet" href="css/base.css?v=15">
-  <link rel="stylesheet" href="css/sidebar.css?v=15">
-  <link rel="stylesheet" href="css/letters.css?v=15">
-  <link rel="stylesheet" href="css/auth.css?v=15">
-  <link rel="stylesheet" href="css/notes.css?v=15">
-  <link rel="stylesheet" href="css/fitness.css?v=15">
-  <link rel="stylesheet" href="css/responsive.css?v=15">
+  <link rel="stylesheet" href="css/base.css?v=16">
+  <link rel="stylesheet" href="css/sidebar.css?v=16">
+  <link rel="stylesheet" href="css/letters.css?v=16">
+  <link rel="stylesheet" href="css/auth.css?v=16">
+  <link rel="stylesheet" href="css/notes.css?v=16">
+  <link rel="stylesheet" href="css/fitness.css?v=16">
+  <link rel="stylesheet" href="css/responsive.css?v=16">
   
   <!-- Firebase SDKs (Compat version for vanilla JS) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -307,22 +307,12 @@
         <div class="ft-header-row">
           <div>
             <h2 class="view-title">Fitness Tracker</h2>
-            <p class="view-desc" style="margin-bottom:0;">Log your food, nutrients and body weight. Snap a photo and let AI estimate the nutrition, or enter values manually.</p>
+            <p class="view-desc" style="margin-bottom:0;">Add your foods once with their nutrition values, then log entries from your list. Track daily totals and body weight.</p>
           </div>
           <button type="button" class="ft-btn" onclick="openGoalsModal()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1.5"></circle></svg>
             <span>Daily Goals</span>
           </button>
-        </div>
-
-        <!-- AI connection banner (hidden once a Gemini key is saved) -->
-        <div class="ft-ai-banner" id="fitAiBanner" style="display:none;">
-          <span style="font-size:1.4rem;">✨</span>
-          <div class="ft-ai-text">
-            <strong>Photo nutrition is not set up yet.</strong><br>
-            Connect a free Google Gemini API key to estimate calories and macros straight from a food photo.
-          </div>
-          <button type="button" class="ft-btn primary" onclick="openKeyModal()">Connect AI</button>
         </div>
 
         <!-- Date navigation + actions -->
@@ -368,6 +358,19 @@
           <div id="fitLogContainer"></div>
         </div>
 
+        <!-- My Foods (saved food library) -->
+        <div class="ft-section">
+          <div class="ft-section-title">
+            <span>My Foods</span>
+            <button type="button" class="ft-btn primary" onclick="openFoodLibModal()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Add Food</span>
+            </button>
+          </div>
+          <p class="ft-section-desc">Add each food once with its nutrition values, then log it in a tap from the Food Log.</p>
+          <div id="fitMyFoodsList"></div>
+        </div>
+
         <!-- Body weight -->
         <div class="ft-section">
           <div class="ft-section-title">
@@ -392,20 +395,7 @@
               <button type="button" class="lightbox-close-btn" onclick="closeFoodModal()">✕</button>
             </div>
 
-            <div class="ft-photo-zone" id="fitPhotoZone" onclick="document.getElementById('fitPhotoInput').click()">
-              <svg class="ft-photo-placeholder" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-              <span class="ft-photo-placeholder">Tap to take or upload a food photo</span>
-              <span class="ft-photo-hint ft-photo-placeholder">JPG or PNG · analyzed by AI</span>
-              <input type="file" id="fitPhotoInput" accept="image/*" capture="environment" style="display:none" onchange="handleFitPhotoSelect(this)">
-            </div>
-
-            <button type="button" class="ft-analyze-btn" id="fitAnalyzeBtn" onclick="analyzeFoodPhoto()">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z"></path></svg>
-              <span>Analyze photo with AI</span>
-            </button>
-            <div class="ft-ai-status" id="fitAiStatus"></div>
-
-            <div class="ft-form-grid" style="margin-top:1rem;">
+            <div class="ft-form-grid">
               <div class="input-group full">
                 <label class="input-label" for="fitFoodName">Food Name</label>
                 <input type="text" id="fitFoodName" class="input-field" list="fitFoodList" autocomplete="off"
@@ -508,25 +498,46 @@
           </div>
         </div>
 
-        <!-- ── Modal: Connect Gemini AI ── -->
-        <div class="lightbox-overlay ft-overlay" id="fitKeyModal">
+        <!-- ── Modal: Add / Edit Saved Food ── -->
+        <div class="lightbox-overlay ft-overlay" id="fitFoodLibModal">
           <div class="lightbox-content ft-modal" style="max-width:520px;">
             <div class="ft-modal-head">
-              <h3>✨ Connect Google Gemini AI</h3>
-              <button type="button" class="lightbox-close-btn" onclick="closeKeyModal()">✕</button>
+              <h3 id="fitFoodLibTitle">🥗 Add Food</h3>
+              <button type="button" class="lightbox-close-btn" onclick="closeFoodLibModal()">✕</button>
             </div>
-            <p style="font-size:0.84rem; color:var(--text-secondary); line-height:1.55; margin-bottom:1rem;">
-              Photo nutrition uses Google's Gemini vision model. Get a free API key from
-              <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:var(--primary);">Google AI Studio</a>,
-              paste it below and save. The key is stored only in this browser — never uploaded anywhere else.
-            </p>
-            <div class="input-group">
-              <label class="input-label" for="fitKeyInput">Gemini API Key</label>
-              <input type="text" id="fitKeyInput" class="input-field" placeholder="AIza...">
+            <div class="ft-form-grid">
+              <div class="input-group full">
+                <label class="input-label" for="libFoodName">Food Name</label>
+                <input type="text" id="libFoodName" class="input-field" autocomplete="off" placeholder="e.g. fried chicken">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="libFoodQty">Portion / Quantity</label>
+                <input type="text" id="libFoodQty" class="input-field" placeholder="e.g. 1 plate, 250 g">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="libCal">Calories <span>(kcal)</span></label>
+                <input type="number" id="libCal" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="libProtein">Protein <span>(g)</span></label>
+                <input type="number" id="libProtein" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="libCarbs">Carbs <span>(g)</span></label>
+                <input type="number" id="libCarbs" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="libFat">Fat <span>(g)</span></label>
+                <input type="number" id="libFat" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="libFiber">Fiber <span>(g, optional)</span></label>
+                <input type="number" id="libFiber" class="input-field" min="0" step="1" placeholder="0">
+              </div>
             </div>
             <div class="ft-modal-actions">
-              <button type="button" class="ft-cancel-btn" onclick="closeKeyModal()">Cancel</button>
-              <button type="button" class="ft-save-btn" onclick="saveGeminiKeyFromModal()">Save Key</button>
+              <button type="button" class="ft-cancel-btn" onclick="closeFoodLibModal()">Cancel</button>
+              <button type="button" class="ft-save-btn" onclick="saveFoodLibItem()">Save Food</button>
             </div>
           </div>
         </div>
@@ -557,9 +568,9 @@
     </nav>
   </div>
 
-  <script src="js/utils.js?v=16"></script>
-  <script src="js/firebase-db.js?v=16"></script>
-  <script src="js/main.js?v=16"></script>
-  <script src="js/fitness.js?v=16"></script>
+  <script src="js/utils.js?v=17"></script>
+  <script src="js/firebase-db.js?v=17"></script>
+  <script src="js/main.js?v=17"></script>
+  <script src="js/fitness.js?v=17"></script>
 </body>
 </html>
