@@ -5,6 +5,7 @@
 const FITNESS_STORE_NAME = 'fitness_records';
 const FITNESS_LOCAL_KEY = 'portal_fitness_entries'; // per-user suffix appended
 const FITNESS_GOALS_KEY = 'portal_fitness_goals';   // per-user suffix appended
+const FITNESS_FOODS_KEY = 'portal_fitness_foods';   // saved food library (per-user)
 const GEMINI_KEY_STORAGE = 'prabink_gemini_api_key';
 const GEMINI_MODELS = ['gemini-2.0-flash', 'gemini-1.5-flash'];
 
@@ -15,6 +16,7 @@ const DEFAULT_FITNESS_GOALS = { calories: 2000, protein: 150, carbs: 250, fat: 7
 let fitnessSelectedDate = todayISO();
 let fitnessAllEntries = [];       // combined food + weight entries
 let fitnessGoals = { ...DEFAULT_FITNESS_GOALS };
+let fitnessFoodLibrary = [];      // reusable saved foods [{name, quantity, calories, ...}]
 let fitnessEditingId = null;
 let fitnessSelectedPhotoData = null;   // downscaled JPEG data URL
 let fitnessFoodSource = 'manual';      // 'manual' | 'ai'
@@ -173,6 +175,136 @@ function saveLocalGoals(goals) {
   } catch (e) {}
 }
 
+// ── Reusable food library ─────────────────────────────────────────────────
+// Key a saved food by its normalised name so the same food maps to one entry.
+function foodLibKey(name) {
+  return String(name || '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function getLocalFoodLibrary() {
+  try {
+    const raw = localStorage.getItem(getFitnessUserKey(FITNESS_FOODS_KEY));
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalFoodLibrary(items) {
+  try {
+    localStorage.setItem(getFitnessUserKey(FITNESS_FOODS_KEY), JSON.stringify(items || []));
+  } catch (e) {}
+}
+
+async function loadFoodLibrary() {
+  let items = getLocalFoodLibrary();
+  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+  const email = user && user.email ? user.email.toLowerCase().trim() : null;
+
+  if (email && typeof fbGetFitnessFoods === 'function') {
+    try {
+      const cloud = await fbGetFitnessFoods(email);
+      if (Array.isArray(cloud) && cloud.length) {
+        const map = new Map();
+        items.forEach(f => map.set(foodLibKey(f.name), f));
+        cloud.forEach(f => map.set(foodLibKey(f.name), f)); // cloud wins
+        items = Array.from(map.values());
+        saveLocalFoodLibrary(items);
+      }
+    } catch (e) {}
+  }
+
+  items.sort((a, b) => (Number(b.lastUsed) || 0) - (Number(a.lastUsed) || 0));
+  fitnessFoodLibrary = items;
+}
+
+// Save (or update) a food in the library after it is logged.
+async function saveFoodToLibrary(food) {
+  const key = foodLibKey(food.name);
+  if (!key) return;
+
+  const record = {
+    name: String(food.name).trim(),
+    quantity: food.quantity || '',
+    calories: toNum(food.calories),
+    protein: toNum(food.protein),
+    carbs: toNum(food.carbs),
+    fat: toNum(food.fat),
+    fiber: toNum(food.fiber),
+    lastUsed: Date.now()
+  };
+
+  let items = Array.isArray(fitnessFoodLibrary) ? fitnessFoodLibrary.slice() : [];
+  const idx = items.findIndex(f => foodLibKey(f.name) === key);
+  if (idx >= 0) items[idx] = record;
+  else items.unshift(record);
+
+  items.sort((a, b) => (Number(b.lastUsed) || 0) - (Number(a.lastUsed) || 0));
+  items = items.slice(0, 200); // keep the list tidy
+  fitnessFoodLibrary = items;
+  saveLocalFoodLibrary(items);
+
+  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+  const email = user && user.email ? user.email.toLowerCase().trim() : null;
+  if (email && typeof fbSaveFitnessFoods === 'function') {
+    try { await fbSaveFitnessFoods(email, items); } catch (e) {}
+  }
+}
+
+// Fill the Log Food form from a saved food.
+function applyLibraryFood(name) {
+  const key = foodLibKey(name);
+  const item = fitnessFoodLibrary.find(f => foodLibKey(f.name) === key);
+  if (!item) return false;
+
+  const nameEl = document.getElementById('fitFoodName');
+  if (nameEl) nameEl.value = item.name;
+  const qtyEl = document.getElementById('fitFoodQty');
+  if (qtyEl && item.quantity) qtyEl.value = item.quantity;
+  setNum('fitCal', item.calories);
+  setNum('fitProtein', item.protein);
+  setNum('fitCarbs', item.carbs);
+  setNum('fitFat', item.fat);
+  setNum('fitFiber', item.fiber);
+  fitnessFoodSource = 'library';
+  setAiStatus(`Filled <strong>${escHtml(item.name)}</strong> from your saved foods.`, 'success');
+  return true;
+}
+
+// Auto-fill when the typed name exactly matches a saved food (e.g. from the
+// datalist dropdown).
+function onFoodNameInput(value) {
+  const key = foodLibKey(value);
+  if (!key) return;
+  const match = fitnessFoodLibrary.find(f => foodLibKey(f.name) === key);
+  if (match) applyLibraryFood(match.name);
+}
+
+// Render the "saved foods" chips + datalist inside the modal.
+function renderFoodLibraryUI() {
+  const list = document.getElementById('fitFoodList');
+  if (list) {
+    list.innerHTML = fitnessFoodLibrary
+      .map(f => `<option value="${escHtml(f.name)}"></option>`)
+      .join('');
+  }
+
+  const wrap = document.getElementById('fitSavedFoods');
+  if (!wrap) return;
+  if (!fitnessFoodLibrary.length) {
+    wrap.innerHTML = '';
+    return;
+  }
+  const chips = fitnessFoodLibrary.slice(0, 12).map(f => `
+    <button type="button" class="ft-food-chip" data-name="${escHtml(f.name)}" onclick="applyLibraryFood(this.dataset.name)">
+      <span>${escHtml(f.name)}</span>
+      <span class="ft-chip-cal">${Math.round(toNum(f.calories))} kcal</span>
+    </button>
+  `).join('');
+  wrap.innerHTML = `<span class="ft-saved-label">Saved foods — tap to fill</span>${chips}`;
+}
+
 // ── Combined (cloud + local) data ─────────────────────────────────────────
 async function getAllFitnessEntriesCombined() {
   const local = await getLocalFitnessEntries();
@@ -234,6 +366,7 @@ async function loadFitnessGoals() {
 async function refreshFitnessData() {
   fitnessAllEntries = await getAllFitnessEntriesCombined();
   await loadFitnessGoals();
+  await loadFoodLibrary();
   renderFitness();
 }
 
@@ -604,6 +737,7 @@ function openFoodModal(entryId) {
   }
 
   setAiStatus('');
+  renderFoodLibraryUI();
   const analyzeBtn = document.getElementById('fitAnalyzeBtn');
   if (analyzeBtn) analyzeBtn.disabled = false;
 
@@ -677,6 +811,7 @@ async function saveFoodEntry() {
   }
 
   await saveLocalFitnessEntry(food);
+  await saveFoodToLibrary(food);
   closeFoodModal();
   await refreshFitnessData();
 }

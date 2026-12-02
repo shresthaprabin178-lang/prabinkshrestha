@@ -12,13 +12,13 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="stylesheet" href="css/base.css?v=14">
-  <link rel="stylesheet" href="css/sidebar.css?v=14">
-  <link rel="stylesheet" href="css/letters.css?v=14">
-  <link rel="stylesheet" href="css/auth.css?v=14">
-  <link rel="stylesheet" href="css/notes.css?v=14">
-  <link rel="stylesheet" href="css/fitness.css?v=14">
-  <link rel="stylesheet" href="css/responsive.css?v=14">
+  <link rel="stylesheet" href="css/base.css?v=15">
+  <link rel="stylesheet" href="css/sidebar.css?v=15">
+  <link rel="stylesheet" href="css/letters.css?v=15">
+  <link rel="stylesheet" href="css/auth.css?v=15">
+  <link rel="stylesheet" href="css/notes.css?v=15">
+  <link rel="stylesheet" href="css/fitness.css?v=15">
+  <link rel="stylesheet" href="css/responsive.css?v=15">
   
   <!-- Firebase SDKs (Compat version for vanilla JS) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -879,7 +879,10 @@
             <div class="ft-form-grid" style="margin-top:1rem;">
               <div class="input-group full">
                 <label class="input-label" for="fitFoodName">Food Name</label>
-                <input type="text" id="fitFoodName" class="input-field" placeholder="e.g. Grilled chicken with rice">
+                <input type="text" id="fitFoodName" class="input-field" list="fitFoodList" autocomplete="off"
+                       placeholder="e.g. fried chicken" oninput="onFoodNameInput(this.value)">
+                <datalist id="fitFoodList"></datalist>
+                <div class="ft-saved-foods" id="fitSavedFoods"></div>
               </div>
               <div class="input-group">
                 <label class="input-label" for="fitFoodQty">Portion / Quantity</label>
@@ -1068,15 +1071,15 @@
     </nav>
   </div>
 
-  <script src="js/utils.js?v=14"></script>
-  <script src="js/firebase-db.js?v=14"></script>
-  <script src="js/main.js?v=14"></script>
-  <script src="js/steel-calc.js?v=14"></script>
-  <script src="js/letters-data.js?v=14"></script>
-  <script src="js/letters-ui.js?v=14"></script>
-  <script src="js/letters.js?v=14"></script>
-  <script src="js/letters-admin.js?v=14"></script>
-  <script src="js/notes.js?v=14"></script>
-  <script src="js/fitness.js?v=14"></script>
+  <script src="js/utils.js?v=15"></script>
+  <script src="js/firebase-db.js?v=15"></script>
+  <script src="js/main.js?v=15"></script>
+  <script src="js/steel-calc.js?v=15"></script>
+  <script src="js/letters-data.js?v=15"></script>
+  <script src="js/letters-ui.js?v=15"></script>
+  <script src="js/letters.js?v=15"></script>
+  <script src="js/letters-admin.js?v=15"></script>
+  <script src="js/notes.js?v=15"></script>
+  <script src="js/fitness.js?v=15"></script>
 </body>
 </html>

@@ -126,6 +126,19 @@ html, body {
   display: block;
   opacity: 1;
   visibility: visible;
+  transform: none;
+}
+
+/* Center the main content blocks and let them fill wide windows instead of
+   hugging the left edge (which left a large empty gap on desktop). */
+.profile-grid,
+.tools-grid,
+.calc-container,
+#view-fitness {
+  width: 100%;
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 /* Fullscreen views (Civil Estimator iframe) need an explicit height now that

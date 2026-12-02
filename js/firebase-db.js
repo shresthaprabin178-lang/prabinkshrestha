@@ -1077,6 +1077,49 @@ async function fbGetFitnessGoals(email) {
   return null;
 }
 
+// ── Firestore Fitness Food Library (reusable saved foods) ─────────────────
+async function fbSaveFitnessFoods(email, items) {
+  if (firestoreDb && email) {
+    try {
+      const cleanEmail = email.toLowerCase().trim();
+      const cleanItems = (items || []).map(f => ({
+        name: String(f.name || ''),
+        quantity: String(f.quantity || ''),
+        calories: Number(f.calories) || 0,
+        protein: Number(f.protein) || 0,
+        carbs: Number(f.carbs) || 0,
+        fat: Number(f.fat) || 0,
+        fiber: Number(f.fiber) || 0,
+        lastUsed: Number(f.lastUsed) || 0
+      }));
+      await firestoreDb.collection("fitness_food_library").doc(cleanEmail).set({
+        email: cleanEmail,
+        items: cleanItems,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+      return true;
+    } catch (e) {
+      console.warn("Firestore fitness food library save error:", e);
+    }
+  }
+  return false;
+}
+
+async function fbGetFitnessFoods(email) {
+  if (firestoreDb && email) {
+    try {
+      const doc = await firestoreDb.collection("fitness_food_library").doc(email.toLowerCase().trim()).get();
+      if (doc.exists) {
+        const data = doc.data();
+        if (Array.isArray(data.items)) return data.items;
+      }
+    } catch (e) {
+      console.warn("Firestore fitness food library fetch error:", e);
+    }
+  }
+  return null;
+}
+
 // ── Auth UI Updates & Topbar Logout Sync ──────────────────────────────────
 function showAuthGate() {
   const authGate = document.getElementById("authGate");
