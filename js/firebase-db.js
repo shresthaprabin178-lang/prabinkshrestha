@@ -147,9 +147,6 @@ async function setLoggedInUser(user) {
     await loadUserRoles();
   }
 
-  // One-time cleanup: wipe legacy local + cloud fitness data before loading.
-  await runOneTimeFitnessReset();
-
   authStateCallbacks.forEach(cb => cb(currentUser));
   updateAuthUI(currentUser);
 }
@@ -1118,62 +1115,6 @@ function showAuthGate() {
 function hideAuthGate() {
   const authGate = document.getElementById("authGate");
   if (authGate) authGate.classList.add("hidden");
-}
-
-// ── One-time data reset (Firebase-first migration) ────────────────────────
-const FITNESS_RESET_FLAG = 'prabink_fitness_reset_v1';
-
-// Wipes legacy fitness data — the local browser cache and the Firestore
-// fitness collections — so the tracker starts fresh with Firebase as the
-// single source of truth. Runs once per browser, after a successful sign-in.
-async function runOneTimeFitnessReset() {
-  try {
-    if (localStorage.getItem(FITNESS_RESET_FLAG)) return;
-  } catch (e) { return; }
-
-  // 1) Local browser cache (localStorage keys + IndexedDB database)
-  try {
-    Object.keys(localStorage).forEach(k => {
-      if (k.indexOf('portal_fitness_') === 0) localStorage.removeItem(k);
-    });
-  } catch (e) {}
-
-  try {
-    if (typeof indexedDB !== 'undefined') {
-      await new Promise((resolve) => {
-        const req = indexedDB.deleteDatabase('PrabinkPortalDB');
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-      });
-    }
-  } catch (e) {}
-
-  // 2) Cloud: wipe the fitness collections for every user
-  if (firestoreDb) {
-    const collections = ['fitness_entries', 'fitness_goals', 'fitness_food_library'];
-    for (const name of collections) {
-      try {
-        const snap = await firestoreDb.collection(name).get();
-        if (snap.empty) continue;
-        let batch = firestoreDb.batch();
-        let opCount = 0;
-        const commits = [];
-        snap.forEach(doc => {
-          batch.delete(doc.ref);
-          opCount++;
-          if (opCount % 400 === 0) { commits.push(batch.commit()); batch = firestoreDb.batch(); }
-        });
-        commits.push(batch.commit());
-        await Promise.all(commits);
-      } catch (e) {
-        console.warn('Fitness reset: could not clear "' + name + '" (check Firestore rules):', e);
-      }
-    }
-  }
-
-  try { localStorage.setItem(FITNESS_RESET_FLAG, '1'); } catch (e) {}
-  console.log('Fitness data reset complete.');
 }
 
 function updateAuthUI(user) {

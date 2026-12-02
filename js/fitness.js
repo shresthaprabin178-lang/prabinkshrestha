@@ -399,35 +399,47 @@ async function deleteFoodLibItem(name) {
 }
 
 // ── Combined (cloud + local) data ─────────────────────────────────────────
-// Firestore is the single source of truth. The local store is only a cache
-// used when the cloud is unreachable (offline).
+// Firestore is preferred, but the local store is authoritative whenever a
+// cloud read fails or an entry has not reached Firestore yet. This keeps the
+// tracker usable offline and never silently drops entries that exist only
+// locally (e.g. a save made while Firestore was unreachable).
 async function getAllFitnessEntriesCombined() {
   const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
   const userEmail = user ? (user.email || '').toLowerCase().trim() : null;
+  const local = await getLocalFitnessEntries();
 
   if (typeof fbGetAllFitnessEntries === 'function') {
     try {
       const cloud = await fbGetAllFitnessEntries(userEmail);
       if (Array.isArray(cloud)) {
-        await syncLocalFitnessCache(cloud);
-        return cloud;
+        const map = new Map();
+        for (const c of cloud) {
+          map.set(String(c.id), c);
+          await saveLocalFitnessEntry(c);
+        }
+        // Keep any entry that exists only locally and try to push it up.
+        for (const l of local) {
+          if (map.has(String(l.id))) continue;
+          map.set(String(l.id), l);
+          if (typeof fbSaveFitnessEntry === 'function' && !l._syncing) {
+            l._syncing = true;
+            fbSaveFitnessEntry(l).then(async saved => {
+              if (saved && saved.id) {
+                await deleteLocalFitnessEntry(l.id);
+                l.id = saved.id;
+                delete l._syncing;
+                await saveLocalFitnessEntry(l);
+              }
+            }).catch(() => {});
+          }
+        }
+        return Array.from(map.values());
       }
     } catch (e) {
       console.warn('Fitness cloud fetch error, using local cache:', e);
     }
   }
-  return await getLocalFitnessEntries();
-}
-
-// Mirror the cloud set into the local cache: write all cloud entries and drop
-// any stale local entries that no longer exist in the cloud.
-async function syncLocalFitnessCache(cloudEntries) {
-  const cloudIds = new Set((cloudEntries || []).map(e => String(e.id)));
-  const local = await getLocalFitnessEntries();
-  for (const l of local) {
-    if (!cloudIds.has(String(l.id))) await deleteLocalFitnessEntry(l.id);
-  }
-  for (const c of (cloudEntries || [])) await saveLocalFitnessEntry(c);
+  return local;
 }
 
 async function loadFitnessGoals() {
