@@ -51,6 +51,11 @@ function restoreLocalAuthSession() {
   if (sessionRaw) {
     try {
       const userObj = JSON.parse(sessionRaw);
+      if (userObj && userObj.isGuest) {
+        // Guest mode has been removed — discard any legacy guest session.
+        localStorage.removeItem(LOCAL_AUTH_SESSION_KEY);
+        return null;
+      }
       currentUser = userObj;
       updateAuthUI(currentUser);
       return currentUser;
@@ -142,13 +147,8 @@ async function setLoggedInUser(user) {
     await loadUserRoles();
   }
 
-  // Initialize letters module and set up real-time listeners (safe to call multiple times)
-  if (typeof initLetters === 'function') {
-    initLetters();
-  } else {
-    // Fallback: just render the list
-    if (typeof renderLettersList === 'function') renderLettersList();
-  }
+  // One-time cleanup: wipe legacy local + cloud fitness data before loading.
+  await runOneTimeFitnessReset();
 
   authStateCallbacks.forEach(cb => cb(currentUser));
   updateAuthUI(currentUser);
@@ -206,18 +206,7 @@ async function signInWithGoogle() {
   }
 }
 
-// Quick Login with Custom Email
-function signInAsCustomUser(email, name) {
-  const cleanEmail = email.trim().toLowerCase();
-  const user = {
-    uid: 'user-' + Date.now(),
-    displayName: name || cleanEmail.split('@')[0],
-    email: cleanEmail,
-    photoURL: null
-  };
-  setLoggedInUser(user);
-}
-
+// Quick Login with Custom Email is no longer available — access is Google-only.
 async function signOutUser() {
   if (firebaseAuth && isFirebaseReady) {
     try {
@@ -1131,16 +1120,60 @@ function hideAuthGate() {
   if (authGate) authGate.classList.add("hidden");
 }
 
-function continueAsGuest() {
-  const guestUser = {
-    uid: 'guest-' + Date.now(),
-    displayName: 'Guest Visitor',
-    email: 'guest@prabinkshrestha.com.np',
-    photoURL: null,
-    isGuest: true
-  };
-  setLoggedInUser(guestUser);
-  hideAuthGate();
+// ── One-time data reset (Firebase-first migration) ────────────────────────
+const FITNESS_RESET_FLAG = 'prabink_fitness_reset_v1';
+
+// Wipes legacy fitness data — the local browser cache and the Firestore
+// fitness collections — so the tracker starts fresh with Firebase as the
+// single source of truth. Runs once per browser, after a successful sign-in.
+async function runOneTimeFitnessReset() {
+  try {
+    if (localStorage.getItem(FITNESS_RESET_FLAG)) return;
+  } catch (e) { return; }
+
+  // 1) Local browser cache (localStorage keys + IndexedDB database)
+  try {
+    Object.keys(localStorage).forEach(k => {
+      if (k.indexOf('portal_fitness_') === 0) localStorage.removeItem(k);
+    });
+  } catch (e) {}
+
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      await new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase('PrabinkPortalDB');
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      });
+    }
+  } catch (e) {}
+
+  // 2) Cloud: wipe the fitness collections for every user
+  if (firestoreDb) {
+    const collections = ['fitness_entries', 'fitness_goals', 'fitness_food_library'];
+    for (const name of collections) {
+      try {
+        const snap = await firestoreDb.collection(name).get();
+        if (snap.empty) continue;
+        let batch = firestoreDb.batch();
+        let opCount = 0;
+        const commits = [];
+        snap.forEach(doc => {
+          batch.delete(doc.ref);
+          opCount++;
+          if (opCount % 400 === 0) { commits.push(batch.commit()); batch = firestoreDb.batch(); }
+        });
+        commits.push(batch.commit());
+        await Promise.all(commits);
+      } catch (e) {
+        console.warn('Fitness reset: could not clear "' + name + '" (check Firestore rules):', e);
+      }
+    }
+  }
+
+  try { localStorage.setItem(FITNESS_RESET_FLAG, '1'); } catch (e) {}
+  console.log('Fitness data reset complete.');
 }
 
 function updateAuthUI(user) {
@@ -1164,52 +1197,39 @@ function updateAuthUI(user) {
     if (userProfileCard) userProfileCard.style.display = "flex";
     if (sidebarSignInBtn) sidebarSignInBtn.style.display = "none";
 
-    const isGuest = !!user.isGuest;
-
-    if (topbarLogoutBtn) topbarLogoutBtn.style.display = isGuest ? "none" : "inline-flex";
-    if (topbarSignInBtn) topbarSignInBtn.style.display = isGuest ? "inline-flex" : "none";
+    if (topbarLogoutBtn) topbarLogoutBtn.style.display = "inline-flex";
+    if (topbarSignInBtn) topbarSignInBtn.style.display = "none";
 
     // Populate user details
     const name = user.displayName || (user.email ? user.email.split('@')[0] : 'User');
     if (userNameEl) userNameEl.textContent = name;
-    if (userEmailEl) {
-      if (isGuest) {
-        userEmailEl.innerHTML = '<button type="button" class="btn-guest-signin-link" onclick="showAuthGate()">Sign In with Google</button>';
-      } else {
-        userEmailEl.textContent = user.email || '';
-      }
-    }
+    if (userEmailEl) userEmailEl.textContent = user.email || '';
 
     if (user.photoURL && userAvatar) {
       userAvatar.src = user.photoURL;
       userAvatar.style.display = "block";
       if (userAvatarFallback) userAvatarFallback.style.display = "none";
     } else if (userAvatarFallback) {
-      userAvatarFallback.textContent = isGuest ? "GV" : name.substring(0, 2).toUpperCase();
+      userAvatarFallback.textContent = name.substring(0, 2).toUpperCase();
       userAvatarFallback.style.display = "flex";
       if (userAvatar) userAvatar.style.display = "none";
     }
 
     // Role Badge
     if (userRoleBadge) {
-      if (isGuest) {
-        userRoleBadge.textContent = "Guest Mode";
+      const role = typeof getUserLettersRole === 'function' ? getUserLettersRole(user) : null;
+      if (role === 'superadmin') {
+        userRoleBadge.textContent = "Super Admin";
+        userRoleBadge.className = "role-badge role-superadmin";
+      } else if (role === 'editor') {
+        userRoleBadge.textContent = "Editor";
+        userRoleBadge.className = "role-badge role-editor";
+      } else if (role === 'viewer') {
+        userRoleBadge.textContent = "Viewer";
         userRoleBadge.className = "role-badge role-viewer";
       } else {
-        const role = typeof getUserLettersRole === 'function' ? getUserLettersRole(user) : null;
-        if (role === 'superadmin') {
-          userRoleBadge.textContent = "Super Admin";
-          userRoleBadge.className = "role-badge role-superadmin";
-        } else if (role === 'editor') {
-          userRoleBadge.textContent = "Editor";
-          userRoleBadge.className = "role-badge role-editor";
-        } else if (role === 'viewer') {
-          userRoleBadge.textContent = "Viewer";
-          userRoleBadge.className = "role-badge role-viewer";
-        } else {
-          userRoleBadge.textContent = "Viewer";
-          userRoleBadge.className = "role-badge role-noaccess";
-        }
+        userRoleBadge.textContent = "Viewer";
+        userRoleBadge.className = "role-badge role-noaccess";
       }
     }
 
@@ -1231,10 +1251,7 @@ function updateAuthUI(user) {
     if (topbarSignInBtn) topbarSignInBtn.style.display = "inline-flex";
   }
 
-  // Refresh lists
-  if (typeof renderLettersList === "function") renderLettersList();
-  if (typeof renderUploadPanelAccess === "function") renderUploadPanelAccess();
-  if (typeof renderNotesList === "function") renderNotesList();
+  // Refresh auth-scoped views
   if (typeof fitnessOnAuthChange === "function") fitnessOnAuthChange();
 }
 

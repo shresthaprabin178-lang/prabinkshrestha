@@ -198,11 +198,8 @@ async function loadFoodLibrary() {
   if (email && typeof fbGetFitnessFoods === 'function') {
     try {
       const cloud = await fbGetFitnessFoods(email);
-      if (Array.isArray(cloud) && cloud.length) {
-        const map = new Map();
-        items.forEach(f => map.set(foodLibKey(f.name), f));
-        cloud.forEach(f => map.set(foodLibKey(f.name), f)); // cloud wins
-        items = Array.from(map.values());
+      if (Array.isArray(cloud)) {
+        items = cloud;                 // Firestore is the source of truth
         saveLocalFoodLibrary(items);
       }
     } catch (e) {}
@@ -212,16 +209,16 @@ async function loadFoodLibrary() {
   fitnessFoodLibrary = items;
 }
 
-// Persist the saved-food library locally and to the cloud.
+// Persist the saved-food library to the cloud first, then the local cache.
 async function persistFoodLibrary(items) {
   fitnessFoodLibrary = items;
-  saveLocalFoodLibrary(items);
 
   const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
   const email = user && user.email ? user.email.toLowerCase().trim() : null;
   if (email && typeof fbSaveFitnessFoods === 'function') {
     try { await fbSaveFitnessFoods(email, items); } catch (e) {}
   }
+  saveLocalFoodLibrary(items);
 }
 
 // Fill the Log Food form from a saved food.
@@ -402,8 +399,9 @@ async function deleteFoodLibItem(name) {
 }
 
 // ── Combined (cloud + local) data ─────────────────────────────────────────
+// Firestore is the single source of truth. The local store is only a cache
+// used when the cloud is unreachable (offline).
 async function getAllFitnessEntriesCombined() {
-  const local = await getLocalFitnessEntries();
   const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
   const userEmail = user ? (user.email || '').toLowerCase().trim() : null;
 
@@ -411,34 +409,25 @@ async function getAllFitnessEntriesCombined() {
     try {
       const cloud = await fbGetAllFitnessEntries(userEmail);
       if (Array.isArray(cloud)) {
-        const map = new Map();
-        for (const c of cloud) {
-          map.set(String(c.id), c);
-          await saveLocalFitnessEntry(c);
-        }
-        for (const l of local) {
-          if (!map.has(String(l.id))) {
-            map.set(String(l.id), l);
-            if (firestoreDb && !l._syncing) {
-              l._syncing = true;
-              fbSaveFitnessEntry(l).then(saved => {
-                if (saved && saved.id) {
-                  deleteLocalFitnessEntry(l.id);
-                  l.id = saved.id;
-                  l._syncing = false;
-                  saveLocalFitnessEntry(l);
-                }
-              }).catch(() => {});
-            }
-          }
-        }
-        return Array.from(map.values());
+        await syncLocalFitnessCache(cloud);
+        return cloud;
       }
     } catch (e) {
-      console.warn('Fitness cloud fetch error, falling back to local:', e);
+      console.warn('Fitness cloud fetch error, using local cache:', e);
     }
   }
-  return local;
+  return await getLocalFitnessEntries();
+}
+
+// Mirror the cloud set into the local cache: write all cloud entries and drop
+// any stale local entries that no longer exist in the cloud.
+async function syncLocalFitnessCache(cloudEntries) {
+  const cloudIds = new Set((cloudEntries || []).map(e => String(e.id)));
+  const local = await getLocalFitnessEntries();
+  for (const l of local) {
+    if (!cloudIds.has(String(l.id))) await deleteLocalFitnessEntry(l.id);
+  }
+  for (const c of (cloudEntries || [])) await saveLocalFitnessEntry(c);
 }
 
 async function loadFitnessGoals() {
@@ -872,13 +861,13 @@ async function saveGoals() {
     fat: toNum(val('fitGoalFat'))
   };
 
-  saveLocalGoals(fitnessGoals);
-
+  // Write to Firestore first (source of truth), then update the local cache.
   const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
   const email = user && user.email ? user.email.toLowerCase().trim() : null;
   if (email && typeof fbSaveFitnessGoals === 'function') {
     await fbSaveFitnessGoals(email, fitnessGoals);
   }
+  saveLocalGoals(fitnessGoals);
 
   closeGoalsModal();
   renderFitness();
