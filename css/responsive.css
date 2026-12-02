@@ -58,6 +58,107 @@
 }
 
 /* ==========================================================================
+   UNIVERSAL BOTTOM-NAV LAYOUT (all screen sizes)
+   The sidebar becomes an off-canvas drawer; the topbar and bottom tab bar are
+   always visible so every tab lives in the bottom pane.
+   ========================================================================== */
+html, body {
+  overflow-x: hidden;
+  overflow-y: auto;
+  height: auto;
+  min-height: 100dvh;
+}
+
+.app-container {
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-bottom: 64px; /* room for the bottom tab bar */
+  overflow-x: hidden;
+}
+
+.sidebar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 280px;
+  height: 100%;
+  transform: translateX(-100%);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 99;
+  overflow-y: auto;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.5);
+}
+
+.sidebar.mobile-open {
+  transform: translateX(0);
+}
+
+.sidebar-collapse-btn { display: none; }
+
+.mobile-topbar { display: flex; }
+
+.mobile-bottom-nav { display: flex; }
+
+.main-content {
+  flex-grow: 1;
+  height: auto;
+  overflow: visible;
+  position: relative;
+  padding-top: 0;
+}
+
+.view-panel {
+  position: relative;
+  inset: auto;
+  height: auto;
+  min-height: calc(100dvh - 130px);
+  overflow-y: visible;
+  padding: 2rem 2rem 3rem 2rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.view-panel:not(.active) {
+  display: none;
+}
+
+.view-panel.active {
+  display: block;
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Fullscreen views (Civil Estimator iframe) need an explicit height now that
+   panels use auto height */
+.view-fullscreen {
+  min-height: calc(100dvh - 114px);
+}
+
+.iframe-container {
+  height: calc(100dvh - 114px);
+}
+
+.iframe-container iframe {
+  height: 100%;
+}
+
+/* Fit all seven tabs comfortably across the bottom bar */
+.mobile-bottom-nav .mobile-nav-item {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.35rem 0.15rem;
+  font-size: 0.64rem;
+  gap: 3px;
+}
+
+.mobile-bottom-nav .mobile-nav-item span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
    RESPONSIVE BREAKPOINTS (Tablets & Mobile)
    ========================================================================== */
 @media (max-width: 768px) {

@@ -79,12 +79,8 @@ function switchView(viewName) {
 // ==========================================================================
 function collapseSidebar() {
   sidebarCollapsed = true;
-  const sidebar = document.getElementById('appSidebar');
-  const container = document.getElementById('appContainer');
-  if (sidebar) sidebar.classList.add('collapsed');
-  if (container) container.classList.add('sidebar-collapsed');
-
-  // Flip chevron icon
+  // The sidebar is now an off-canvas drawer, so the icon-only "collapsed"
+  // state no longer applies — applying it would break the drawer's layout.
   const btn = document.getElementById('sidebarCollapseBtn');
   if (btn) btn.classList.add('flipped');
 }
