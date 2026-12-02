@@ -14,6 +14,7 @@ const VIEW_LABELS = {
   'civil-est':  'Civil Estimator',
   letters:    'Letters',
   notes:      'Personal Notes',
+  fitness:    'Fitness Tracker',
 };
 
 // ==========================================================================
@@ -65,6 +66,8 @@ function switchView(viewName) {
     renderNotesList();
   } else if (viewName === 'letters' && typeof renderLettersList === 'function') {
     renderLettersList();
+  } else if (viewName === 'fitness' && typeof renderFitness === 'function') {
+    renderFitness();
   }
 
   // Close mobile sidebar

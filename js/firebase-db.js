@@ -943,6 +943,140 @@ function listenToNotes(email, onUpdate) {
   return null;
 }
 
+// ── Firestore Fitness Tracker Cloud Database CRUD ─────────────────────────
+async function fbSaveFitnessEntry(entry) {
+  if (firestoreDb) {
+    try {
+      const authorName = currentUser ? (currentUser.displayName || (currentUser.email ? currentUser.email.split('@')[0] : 'User')) : 'User';
+      const docData = sanitizeDocData({
+        type: entry.type || 'food',
+        date: entry.date || '',
+        meal: entry.meal || '',
+        name: entry.name || '',
+        quantity: entry.quantity || '',
+        calories: Number(entry.calories) || 0,
+        protein: Number(entry.protein) || 0,
+        carbs: Number(entry.carbs) || 0,
+        fat: Number(entry.fat) || 0,
+        fiber: Number(entry.fiber) || 0,
+        photo: entry.photo || null,
+        source: entry.source || 'manual',
+        weightKg: entry.weightKg != null ? Number(entry.weightKg) : null,
+        authorEmail: currentUser ? (currentUser.email || 'local') : 'local',
+        authorName: authorName,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        savedAt: new Date().toLocaleString()
+      });
+      const docRef = await firestoreDb.collection("fitness_entries").add(docData);
+      return { id: docRef.id, ...docData };
+    } catch (err) {
+      console.warn("Error saving fitness entry to Firestore, falling back to local:", err);
+    }
+  }
+  return null;
+}
+
+async function fbUpdateFitnessEntry(id, updatedFields) {
+  if (firestoreDb && id) {
+    try {
+      const updateData = sanitizeDocData({
+        ...updatedFields,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      await firestoreDb.collection("fitness_entries").doc(String(id)).update(updateData);
+      return true;
+    } catch (e) {
+      console.warn("Firestore fitness entry update error:", e);
+    }
+  }
+  return false;
+}
+
+async function fbDeleteFitnessEntry(id) {
+  if (firestoreDb && id) {
+    try {
+      await firestoreDb.collection("fitness_entries").doc(String(id)).delete();
+      return true;
+    } catch (e) {
+      console.warn("Firestore fitness entry delete error:", e);
+    }
+  }
+  return false;
+}
+
+async function fbGetAllFitnessEntries(email) {
+  if (firestoreDb) {
+    try {
+      let query = firestoreDb.collection("fitness_entries");
+      if (email) {
+        query = query.where('authorEmail', '==', email.toLowerCase().trim());
+      }
+      const snapshot = await query.get();
+      const entries = [];
+      snapshot.forEach(doc => {
+        entries.push({ id: doc.id, ...doc.data() });
+      });
+      return entries;
+    } catch (e) {
+      console.warn("Firestore fitness fetch error:", e);
+    }
+  }
+  return null;
+}
+
+function listenToFitnessEntries(email, onUpdate) {
+  if (firestoreDb) {
+    let query = firestoreDb.collection("fitness_entries");
+    if (email) {
+      query = query.where('authorEmail', '==', email.toLowerCase().trim());
+    }
+    return query.onSnapshot(snapshot => {
+      const entries = [];
+      snapshot.forEach(doc => {
+        entries.push({ id: doc.id, ...doc.data() });
+      });
+      onUpdate(entries);
+    }, err => {
+      console.warn("Fitness snapshot listener error:", err);
+    });
+  }
+  return null;
+}
+
+async function fbSaveFitnessGoals(email, goals) {
+  if (firestoreDb && email) {
+    try {
+      const cleanEmail = email.toLowerCase().trim();
+      const docData = sanitizeDocData({
+        email: cleanEmail,
+        calories: Number(goals.calories) || 0,
+        protein: Number(goals.protein) || 0,
+        carbs: Number(goals.carbs) || 0,
+        fat: Number(goals.fat) || 0,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      await firestoreDb.collection("fitness_goals").doc(cleanEmail).set(docData, { merge: true });
+      return { ...docData };
+    } catch (e) {
+      console.warn("Firestore fitness goals save error:", e);
+    }
+  }
+  return null;
+}
+
+async function fbGetFitnessGoals(email) {
+  if (firestoreDb && email) {
+    try {
+      const doc = await firestoreDb.collection("fitness_goals").doc(email.toLowerCase().trim()).get();
+      if (doc.exists) return doc.data();
+    } catch (e) {
+      console.warn("Firestore fitness goals fetch error:", e);
+    }
+  }
+  return null;
+}
+
 // ── Auth UI Updates & Topbar Logout Sync ──────────────────────────────────
 function showAuthGate() {
   const authGate = document.getElementById("authGate");
@@ -1058,6 +1192,7 @@ function updateAuthUI(user) {
   if (typeof renderLettersList === "function") renderLettersList();
   if (typeof renderUploadPanelAccess === "function") renderUploadPanelAccess();
   if (typeof renderNotesList === "function") renderNotesList();
+  if (typeof fitnessOnAuthChange === "function") fitnessOnAuthChange();
 }
 
 // ── Firebase Configuration Modal UI ───────────────────────────────────────

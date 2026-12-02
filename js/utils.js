@@ -55,7 +55,7 @@ function lightboxEscHandler(e) {
 
 // ── IndexedDB Database Storage Engine (Offline cache) ─────────────────────
 const DB_NAME = 'PrabinkPortalDB';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -67,6 +67,9 @@ function openDB() {
       }
       if (!db.objectStoreNames.contains('notes_records')) {
         db.createObjectStore('notes_records', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('fitness_records')) {
+        db.createObjectStore('fitness_records', { keyPath: 'id' });
       }
     };
     request.onsuccess = (e) => resolve(e.target.result);

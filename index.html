@@ -12,12 +12,13 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="stylesheet" href="css/base.css?v=12">
-  <link rel="stylesheet" href="css/sidebar.css?v=12">
-  <link rel="stylesheet" href="css/letters.css?v=12">
-  <link rel="stylesheet" href="css/auth.css?v=12">
-  <link rel="stylesheet" href="css/notes.css?v=12">
-  <link rel="stylesheet" href="css/responsive.css?v=12">
+  <link rel="stylesheet" href="css/base.css?v=13">
+  <link rel="stylesheet" href="css/sidebar.css?v=13">
+  <link rel="stylesheet" href="css/letters.css?v=13">
+  <link rel="stylesheet" href="css/auth.css?v=13">
+  <link rel="stylesheet" href="css/notes.css?v=13">
+  <link rel="stylesheet" href="css/fitness.css?v=13">
+  <link rel="stylesheet" href="css/responsive.css?v=13">
   
   <!-- Firebase SDKs (Compat version for vanilla JS) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -193,6 +194,18 @@
                 <polyline points="10 9 9 9 8 9"></polyline>
               </svg>
               <span class="nav-label">Notes</span>
+            </button>
+          </li>
+
+          <!-- Fitness Tracker -->
+          <li class="nav-item" id="nav-fitness">
+            <button onclick="switchView('fitness')">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6.5 6.5h11v11h-11z"></path>
+                <path d="M4 9v6"></path><path d="M2 11v2"></path>
+                <path d="M20 9v6"></path><path d="M22 11v2"></path>
+              </svg>
+              <span class="nav-label">Fitness Tracker</span>
             </button>
           </li>
 
@@ -759,6 +772,235 @@
 
       </section>
 
+      <!-- ── 7. FITNESS TRACKER ─────────────────────────────── -->
+      <section id="view-fitness" class="view-panel">
+
+        <div class="ft-header-row">
+          <div>
+            <h2 class="view-title">Fitness Tracker</h2>
+            <p class="view-desc" style="margin-bottom:0;">Log your food, nutrients and body weight. Snap a photo and let AI estimate the nutrition, or enter values manually.</p>
+          </div>
+          <button type="button" class="ft-btn" onclick="openGoalsModal()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1.5"></circle></svg>
+            <span>Daily Goals</span>
+          </button>
+        </div>
+
+        <!-- AI connection banner (hidden once a Gemini key is saved) -->
+        <div class="ft-ai-banner" id="fitAiBanner" style="display:none;">
+          <span style="font-size:1.4rem;">✨</span>
+          <div class="ft-ai-text">
+            <strong>Photo nutrition is not set up yet.</strong><br>
+            Connect a free Google Gemini API key to estimate calories and macros straight from a food photo.
+          </div>
+          <button type="button" class="ft-btn primary" onclick="openKeyModal()">Connect AI</button>
+        </div>
+
+        <!-- Date navigation + actions -->
+        <div class="ft-toolbar">
+          <div class="ft-date-nav">
+            <button type="button" class="ft-date-btn" onclick="fitChangeDate(-1)" title="Previous day">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <input type="date" id="fitDateInput" class="ft-date-input" onchange="onFitDateChange(this)">
+            <button type="button" class="ft-date-btn" onclick="fitChangeDate(1)" title="Next day">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+            <button type="button" class="ft-today-btn" onclick="fitSetToday()">Today</button>
+          </div>
+
+          <div class="ft-actions">
+            <button type="button" class="ft-btn primary" onclick="openFoodModal()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <span>Log Food</span>
+            </button>
+            <button type="button" class="ft-btn" onclick="openWeightModal()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M12 7v5l3 2"></path></svg>
+              <span>Log Weight</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Daily totals -->
+        <div class="ft-section" style="margin-top:0;">
+          <div class="ft-section-title">
+            <span id="fitDateHeading">Today</span>
+            <span class="ft-count">Daily totals</span>
+          </div>
+          <div class="ft-summary-grid" id="fitSummaryGrid"></div>
+        </div>
+
+        <!-- Food log -->
+        <div class="ft-section">
+          <div class="ft-section-title">
+            <span>Food Log</span>
+            <span class="ft-count" id="fitLogCount">0 items</span>
+          </div>
+          <div id="fitLogContainer"></div>
+        </div>
+
+        <!-- Body weight -->
+        <div class="ft-section">
+          <div class="ft-section-title">
+            <span>Body Weight</span>
+            <span class="ft-count">Latest first</span>
+          </div>
+          <div class="ft-weight-grid">
+            <div class="ft-weight-stat">
+              <span class="ft-macro-name">Current</span>
+              <span class="ft-weight-big" id="fitWeightBig">—</span>
+              <span class="ft-weight-delta flat" id="fitWeightDelta">No entries yet</span>
+            </div>
+            <div class="ft-weight-list" id="fitWeightList"></div>
+          </div>
+        </div>
+
+        <!-- ── Modal: Log / Edit Food ── -->
+        <div class="lightbox-overlay ft-overlay" id="fitFoodModal">
+          <div class="lightbox-content ft-modal">
+            <div class="ft-modal-head">
+              <h3 id="fitFoodModalTitle">🍽️ Log Food Item</h3>
+              <button type="button" class="lightbox-close-btn" onclick="closeFoodModal()">✕</button>
+            </div>
+
+            <div class="ft-photo-zone" id="fitPhotoZone" onclick="document.getElementById('fitPhotoInput').click()">
+              <svg class="ft-photo-placeholder" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <span class="ft-photo-placeholder">Tap to take or upload a food photo</span>
+              <span class="ft-photo-hint ft-photo-placeholder">JPG or PNG · analyzed by AI</span>
+              <input type="file" id="fitPhotoInput" accept="image/*" capture="environment" style="display:none" onchange="handleFitPhotoSelect(this)">
+            </div>
+
+            <button type="button" class="ft-analyze-btn" id="fitAnalyzeBtn" onclick="analyzeFoodPhoto()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z"></path></svg>
+              <span>Analyze photo with AI</span>
+            </button>
+            <div class="ft-ai-status" id="fitAiStatus"></div>
+
+            <div class="ft-form-grid" style="margin-top:1rem;">
+              <div class="input-group full">
+                <label class="input-label" for="fitFoodName">Food Name</label>
+                <input type="text" id="fitFoodName" class="input-field" placeholder="e.g. Grilled chicken with rice">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitFoodQty">Portion / Quantity</label>
+                <input type="text" id="fitFoodQty" class="input-field" placeholder="e.g. 1 plate, 250 g">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitFoodMeal">Meal</label>
+                <select id="fitFoodMeal" class="input-field">
+                  <option value="Breakfast">Breakfast</option>
+                  <option value="Lunch">Lunch</option>
+                  <option value="Dinner">Dinner</option>
+                  <option value="Snack">Snack</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitCal">Calories <span>(kcal)</span></label>
+                <input type="number" id="fitCal" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitProtein">Protein <span>(g)</span></label>
+                <input type="number" id="fitProtein" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitCarbs">Carbs <span>(g)</span></label>
+                <input type="number" id="fitCarbs" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitFat">Fat <span>(g)</span></label>
+                <input type="number" id="fitFat" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitFiber">Fiber <span>(g, optional)</span></label>
+                <input type="number" id="fitFiber" class="input-field" min="0" step="1" placeholder="0">
+              </div>
+            </div>
+
+            <div class="ft-modal-actions">
+              <button type="button" class="ft-cancel-btn" onclick="closeFoodModal()">Cancel</button>
+              <button type="button" class="ft-save-btn" onclick="saveFoodEntry()">Save Item</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Modal: Log Weight ── -->
+        <div class="lightbox-overlay ft-overlay" id="fitWeightModal">
+          <div class="lightbox-content ft-modal" style="max-width:420px;">
+            <div class="ft-modal-head">
+              <h3>⚖️ Log Body Weight</h3>
+              <button type="button" class="lightbox-close-btn" onclick="closeWeightModal()">✕</button>
+            </div>
+            <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:1rem; line-height:1.5;">
+              Recording weight for <strong id="fitWeightDateLabel">today</strong>.
+            </p>
+            <div class="input-group">
+              <label class="input-label" for="fitWeightValue">Weight <span>(kg)</span></label>
+              <input type="number" id="fitWeightValue" class="input-field" min="0" step="0.1" placeholder="e.g. 72.5">
+            </div>
+            <div class="ft-modal-actions">
+              <button type="button" class="ft-cancel-btn" onclick="closeWeightModal()">Cancel</button>
+              <button type="button" class="ft-save-btn" onclick="saveWeightEntry()">Save Weight</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Modal: Daily Goals ── -->
+        <div class="lightbox-overlay ft-overlay" id="fitGoalsModal">
+          <div class="lightbox-content ft-modal" style="max-width:460px;">
+            <div class="ft-modal-head">
+              <h3>🎯 Daily Nutrition Goals</h3>
+              <button type="button" class="lightbox-close-btn" onclick="closeGoalsModal()">✕</button>
+            </div>
+            <div class="ft-form-grid">
+              <div class="input-group">
+                <label class="input-label" for="fitGoalCal">Calories <span>(kcal)</span></label>
+                <input type="number" id="fitGoalCal" class="input-field" min="0" step="10">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitGoalProtein">Protein <span>(g)</span></label>
+                <input type="number" id="fitGoalProtein" class="input-field" min="0" step="1">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitGoalCarbs">Carbs <span>(g)</span></label>
+                <input type="number" id="fitGoalCarbs" class="input-field" min="0" step="1">
+              </div>
+              <div class="input-group">
+                <label class="input-label" for="fitGoalFat">Fat <span>(g)</span></label>
+                <input type="number" id="fitGoalFat" class="input-field" min="0" step="1">
+              </div>
+            </div>
+            <div class="ft-modal-actions">
+              <button type="button" class="ft-cancel-btn" onclick="closeGoalsModal()">Cancel</button>
+              <button type="button" class="ft-save-btn" onclick="saveGoals()">Save Goals</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Modal: Connect Gemini AI ── -->
+        <div class="lightbox-overlay ft-overlay" id="fitKeyModal">
+          <div class="lightbox-content ft-modal" style="max-width:520px;">
+            <div class="ft-modal-head">
+              <h3>✨ Connect Google Gemini AI</h3>
+              <button type="button" class="lightbox-close-btn" onclick="closeKeyModal()">✕</button>
+            </div>
+            <p style="font-size:0.84rem; color:var(--text-secondary); line-height:1.55; margin-bottom:1rem;">
+              Photo nutrition uses Google's Gemini vision model. Get a free API key from
+              <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:var(--primary);">Google AI Studio</a>,
+              paste it below and save. The key is stored only in this browser — never uploaded anywhere else.
+            </p>
+            <div class="input-group">
+              <label class="input-label" for="fitKeyInput">Gemini API Key</label>
+              <input type="text" id="fitKeyInput" class="input-field" placeholder="AIza...">
+            </div>
+            <div class="ft-modal-actions">
+              <button type="button" class="ft-cancel-btn" onclick="closeKeyModal()">Cancel</button>
+              <button type="button" class="ft-save-btn" onclick="saveGeminiKeyFromModal()">Save Key</button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
     </main>
 
     <!-- ============================================================
@@ -804,17 +1046,27 @@
         </svg>
         <span>Notes</span>
       </button>
+
+      <button type="button" class="mobile-nav-item" id="bnav-fitness" onclick="switchView('fitness')" aria-label="Fitness Tracker">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6.5 6.5h11v11h-11z"></path>
+          <path d="M4 9v6"></path><path d="M2 11v2"></path>
+          <path d="M20 9v6"></path><path d="M22 11v2"></path>
+        </svg>
+        <span>Fitness</span>
+      </button>
     </nav>
   </div>
 
-  <script src="js/utils.js?v=12"></script>
-  <script src="js/firebase-db.js?v=12"></script>
-  <script src="js/main.js?v=12"></script>
-  <script src="js/steel-calc.js?v=12"></script>
-  <script src="js/letters-data.js?v=12"></script>
-  <script src="js/letters-ui.js?v=12"></script>
-  <script src="js/letters.js?v=12"></script>
-  <script src="js/letters-admin.js?v=12"></script>
-  <script src="js/notes.js?v=12"></script>
+  <script src="js/utils.js?v=13"></script>
+  <script src="js/firebase-db.js?v=13"></script>
+  <script src="js/main.js?v=13"></script>
+  <script src="js/steel-calc.js?v=13"></script>
+  <script src="js/letters-data.js?v=13"></script>
+  <script src="js/letters-ui.js?v=13"></script>
+  <script src="js/letters.js?v=13"></script>
+  <script src="js/letters-admin.js?v=13"></script>
+  <script src="js/notes.js?v=13"></script>
+  <script src="js/fitness.js?v=13"></script>
 </body>
 </html>
