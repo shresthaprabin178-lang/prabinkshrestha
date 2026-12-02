@@ -2,18 +2,11 @@
 // STATE
 // ==========================================================================
 let sidebarCollapsed = false;
-let toolsMenuOpen    = false;
 let mobileSidebarOpen = false;
-let autoCollapsedForCivilEst = false;
 let userSidebarCollapsedPreference = false;
 
 const VIEW_LABELS = {
   profile:    'Profile',
-  tools:      'Tools Hub',
-  'steel-calc': 'Steel Section',
-  'civil-est':  'Civil Estimator',
-  letters:    'Letters',
-  notes:      'Personal Notes',
   fitness:    'Fitness Tracker',
 };
 
@@ -22,7 +15,7 @@ const VIEW_LABELS = {
 // ==========================================================================
 function switchView(viewName) {
   // Deactivate all nav items
-  document.querySelectorAll('.nav-item, .nav-sub-item, .mobile-nav-item').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(el => el.classList.remove('active'));
 
   // Activate the matching nav item
   const navEl = document.getElementById(`nav-${viewName}`);
@@ -30,13 +23,6 @@ function switchView(viewName) {
 
   const mobileNavEl = document.getElementById(`bnav-${viewName}`);
   if (mobileNavEl) mobileNavEl.classList.add('active');
-
-  // If a tool sub-item or tools hub is active, also highlight the group parent
-  if (viewName === 'steel-calc' || viewName === 'civil-est' || viewName === 'tools') {
-    const group = document.getElementById('nav-tools-group');
-    if (group) group.classList.add('active');
-    openToolsMenu(); // keep submenu open
-  }
 
   // Deactivate all panels, activate target
   document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
@@ -50,23 +36,8 @@ function switchView(viewName) {
   const titleEl = document.getElementById('mobilePageTitle');
   if (titleEl) titleEl.textContent = VIEW_LABELS[viewName] || viewName;
 
-  // Civil Estimator: collapse sidebar so iframe gets maximum space
-  if (viewName === 'civil-est') {
-    if (!sidebarCollapsed) {
-      collapseSidebar();
-      autoCollapsedForCivilEst = true;
-    }
-  } else if (autoCollapsedForCivilEst && !userSidebarCollapsedPreference) {
-    expandSidebar();
-    autoCollapsedForCivilEst = false;
-  }
-
   // Refresh view-specific dynamic content
-  if (viewName === 'notes' && typeof renderNotesList === 'function') {
-    renderNotesList();
-  } else if (viewName === 'letters' && typeof renderLettersList === 'function') {
-    renderLettersList();
-  } else if (viewName === 'fitness' && typeof renderFitness === 'function') {
+  if (viewName === 'fitness' && typeof renderFitness === 'function') {
     renderFitness();
   }
 
@@ -104,38 +75,6 @@ function toggleSidebar() {
     collapseSidebar();
     userSidebarCollapsedPreference = true;
   }
-}
-
-function handleToolsClick() {
-  if (sidebarCollapsed) {
-    expandSidebar();
-    userSidebarCollapsedPreference = false;
-  }
-  toggleToolsMenu();
-  switchView('tools');
-}
-
-// ==========================================================================
-// TOOLS SUB-MENU
-// ==========================================================================
-function openToolsMenu() {
-  toolsMenuOpen = true;
-  const submenu = document.getElementById('toolsSubmenu');
-  const group   = document.getElementById('nav-tools-group');
-  if (submenu) submenu.classList.add('open');
-  if (group)   group.classList.add('submenu-open');
-}
-
-function closeToolsMenu() {
-  toolsMenuOpen = false;
-  const submenu = document.getElementById('toolsSubmenu');
-  const group   = document.getElementById('nav-tools-group');
-  if (submenu) submenu.classList.remove('open');
-  if (group)   group.classList.remove('submenu-open');
-}
-
-function toggleToolsMenu() {
-  toolsMenuOpen ? closeToolsMenu() : openToolsMenu();
 }
 
 // ==========================================================================
